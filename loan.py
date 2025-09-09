@@ -18,7 +18,7 @@ class LoanDataAnalytics:
 
     def cumulative_gross_loss(self):
         """
-        Calculating cumulative gross loss expressed as a ratio of the origination amount
+        Calculating loan level cumulative gross loss expressed as a ratio of the origination amount
         Assumption 1: gross loss - recoveries not included in the gross loss calculation
         Assumption 2: origination amount using the gross principal balance which includes fees
         :return: timeseries per loan of cumulative gross loss rate
@@ -26,6 +26,18 @@ class LoanDataAnalytics:
         df_cgl = self.df[['loan_id', 'reporting_date', 'initial_principal_balance', 'gross_co_this_period']].copy()
         df_cgl['cumulative_gross_loss'] = df_cgl.groupby('loan_id')['gross_co_this_period'].cumsum() / df_cgl['initial_principal_balance']
         return df_cgl[['loan_id', 'reporting_date', 'cumulative_gross_loss']]
+
+    def cumulative_gross_loss_total(self):
+        """
+        Calculating portfolio level cumulative gross loss expressed as a ratio of the origination amount
+        Assumption 1: gross loss - recoveries not included in the gross loss calculation
+        Assumption 2: origination amount using the gross principal balance which includes fees
+        :return: timeseries of cumulative gross loss rate
+        """
+        df_cgl = self.df[['reporting_date', 'initial_principal_balance', 'gross_co_this_period']].copy()
+        df_cgl = df_cgl.groupby('reporting_date').sum()
+        df_cgl['cumulative_gross_loss'] = df_cgl['gross_co_this_period'].cumsum() / df_cgl['initial_principal_balance']
+        return df_cgl[['reporting_date', 'cumulative_gross_loss']]
 
     def conditional_prepayment_rate(self):
         """
@@ -40,6 +52,22 @@ class LoanDataAnalytics:
         df_cpr['conditional_prepayment_rate'] = np.maximum(1 - (1 - df_cpr['conditional_prepayment_rate_un_ann'].fillna(0)) ** 12, 0)
         return df_cpr[['loan_id', 'reporting_date', 'conditional_prepayment_rate']]
 
+    def conditional_prepayment_rate_total(self):
+        """
+        Calculating annualized unscheduled payment expressed as a ratio of periodic remaining balance
+        :return: timeseries of conditional prepayment rate
+        """
+        df_cpr = self.df[['reporting_date', 'unpaid_principal_balance', 'prepayments_this_period']].copy()
+
+        df_cpr['periodic_remaining_balance'] = df_cpr['unpaid_principal_balance'] + df_cpr['prepayments_this_period']
+
+        df_cpr = df_cpr.groupby('reporting_date').sum()
+
+        df_cpr['conditional_prepayment_rate_un_ann'] = df_cpr['prepayments_this_period'] / df_cpr['periodic_remaining_balance']
+
+        df_cpr['conditional_prepayment_rate'] = np.maximum(1 - (1 - df_cpr['conditional_prepayment_rate_un_ann'].fillna(0)) ** 12, 0)
+        return df_cpr[['conditional_prepayment_rate']]
+
     def conditional_default_rate(self):
         """
         Calculating annualized periodic loss expressed as a ratio of periodic beginning balance
@@ -50,6 +78,17 @@ class LoanDataAnalytics:
         df_cdr['conditional_default_rate'] = 1- (1 - df_cdr['periodic_loss_un_ann'].fillna(0)) ** 12
         return df_cdr[['loan_id', 'reporting_date', 'conditional_default_rate']]
 
+    def conditional_default_rate_total(self):
+        """
+        Calculating annualized periodic loss expressed as a ratio of periodic beginning balance
+        :return: timeseries of conditional default rate
+        """
+        df_cdr = self.df[['reporting_date', 'unpaid_principal_balance', 'total_principal_this_period', 'gross_co_this_period', 'prepayments_this_period']].copy()
+        df_cdr = df_cdr.groupby('reporting_date').sum()
+        df_cdr['periodic_loss_un_ann'] = df_cdr['gross_co_this_period'] / (df_cdr['unpaid_principal_balance'] + df_cdr['total_principal_this_period'] + df_cdr['gross_co_this_period'] - df_cdr['prepayments_this_period'])
+        df_cdr['conditional_default_rate'] = 1- (1 - df_cdr['periodic_loss_un_ann'].fillna(0)) ** 12
+        return df_cdr[['conditional_default_rate']]
+
     def recovery_rate(self):
         """
         Calculating cumulative recovery expressed as a ratio of charge-off amount
@@ -58,6 +97,16 @@ class LoanDataAnalytics:
         df_rr = self.df[['loan_id', 'reporting_date', 'gross_co_this_period', 'recoveries_this_period']].copy()
         df_rr['recovery_rate'] = df_rr.groupby('loan_id')['recoveries_this_period'].cumsum() / df_rr.groupby('loan_id')['gross_co_this_period'].cumsum()
         return df_rr[['loan_id', 'reporting_date', 'recovery_rate']].fillna(0)
+
+    def recovery_rate_total(self):
+        """
+        Calculating cumulative recovery expressed as a ratio of charge-off amount
+        :return: timeseries of recovery rate
+        """
+        df_rr = self.df[['reporting_date', 'gross_co_this_period', 'recoveries_this_period']].copy()
+        df_rr = df_rr.groupby('reporting_date').sum()
+        df_rr['recovery_rate'] = df_rr['recoveries_this_period'].cumsum() / df_rr['gross_co_this_period'].cumsum()
+        return df_rr[['recovery_rate']].fillna(0)
 
     def weighted_average_credit_score(self):
         """
@@ -94,6 +143,8 @@ class LoanDataAnalytics:
         df_db['unpaid_principal_balance'] = df_db['unpaid_principal_balance'] + df_db['gross_co_this_period'] # Account for charged off balance
         df_db = df_db[['reporting_date', 'unpaid_principal_balance', 'delinquency_bucket']].groupby(['reporting_date', 'delinquency_bucket']).sum().reset_index()
         df_db = df_db.pivot(index='reporting_date', columns='delinquency_bucket', values='unpaid_principal_balance').fillna(0)
+        df_db['Charged Off'] = df_db['Charged Off'].cumsum()
+        df_db.drop(columns=['Paid Off'], inplace=True)
         return df_db.reset_index()
 
     def output(self, out_path):
@@ -106,5 +157,5 @@ class LoanDataAnalytics:
 
 if __name__ == '__main__':
     lda = LoanDataAnalytics('data/loan_tape_-_vF.csv')
-    df = lda.delinquency_bucket()
+    df = lda.recovery_rate_total()
     print(df)

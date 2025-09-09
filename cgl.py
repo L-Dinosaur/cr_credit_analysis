@@ -24,6 +24,26 @@ class CGLSim:
 
         return df_mdr
 
+class MDRSim:
+    def __init__(self, _df):
+        self.df = _df
+        self.df_mean = None
+        self.df_std = None
+
+    def calibrate(self, collapse='vintage'):
+        self.df_mean = self.df.groupby(collapse, axis=1, level=0).mean()
+        self.df_std = self.df.groupby(collapse, axis=1, level=0).std()
+        print('done')
+
+    def simulate(self):
+        return pd.DataFrame(np.random.normal(self.df_mean, self.df_std), index=self.df_mean.index, columns=self.df_mean.columns)
+
+
 if __name__ == '__main__':
     cgl = CGLSim('data/CGL_Data.xlsx')
     df = cgl.get_mdr()
+
+    mdr = MDRSim(df)
+    mdr.calibrate()
+    df_mdr_sim = mdr.simulate()
+    print('done')
